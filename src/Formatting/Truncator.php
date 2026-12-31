@@ -48,9 +48,10 @@ class Truncator
     }
 
     /**
-     * Enforce Discord's per-part and total embed limits.
+     * Enforce Discord's per-part and total embed limits. An embed over the total loses its
+     * last fields first or, with $keepFields, the end of its description.
      */
-    public static function embed(array $embed): array
+    public static function embed(array $embed, bool $keepFields = false): array
     {
         if (isset($embed['title'])) {
             $embed['title'] = self::limit($embed['title'], self::TITLE);
@@ -72,17 +73,28 @@ class Truncator
             $embed['fields'] = $fields;
         }
 
+        if ($keepFields) {
+            $embed = self::trimDescription($embed);
+        }
+
         while (self::size($embed) > self::EMBED_TOTAL && !empty($embed['fields'])) {
             array_pop($embed['fields']);
         }
 
-        $excess = self::size($embed) - self::EMBED_TOTAL;
-        if ($excess > 0 && isset($embed['description'])) {
-            $embed['description'] = self::limit($embed['description'], max(0, mb_strlen($embed['description']) - $excess));
-        }
+        $embed = self::trimDescription($embed);
 
         if (empty($embed['fields'])) {
             unset($embed['fields']);
+        }
+
+        return $embed;
+    }
+
+    private static function trimDescription(array $embed): array
+    {
+        $excess = self::size($embed) - self::EMBED_TOTAL;
+        if ($excess > 0 && isset($embed['description'])) {
+            $embed['description'] = self::limit($embed['description'], max(0, mb_strlen($embed['description']) - $excess));
         }
 
         return $embed;

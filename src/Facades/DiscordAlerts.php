@@ -5,7 +5,7 @@ namespace mputkowski\DiscordAlerts\Facades;
 use Illuminate\Support\Facades\Facade;
 
 /**
- * @method static bool report(\Throwable $exception)
+ * @method static bool report(\Throwable $exception, array $options = [])
  * @method static bool send(string $message, array $options = [])
  * @method static string|null lastError()
  *

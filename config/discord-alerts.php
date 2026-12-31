@@ -20,6 +20,18 @@ return [
         // App\Exceptions\SomethingHarmless::class,
     ],
 
+    // Query and body parameters in exception reports. Off by default: values of sensitive
+    // names (password, token, card number, ...) are redacted, but any other personal data
+    // in the request is posted to Discord. Override per call: report($e, ['request' => true]).
+    'request' => [
+        'enabled' => env('DISCORD_ALERTS_REQUEST', false),
+        // Extra names to redact, matched anywhere in a name ignoring case and separators.
+        // Also applied to name=value pairs in exception messages, even when request data is off.
+        'redact' => [
+            // 'email', 'phone',
+        ],
+    ],
+
     'dedupe' => [
         'enabled' => true,
         'ttl' => 300, // seconds; same exception (class + file + line + message) is sent once per ttl

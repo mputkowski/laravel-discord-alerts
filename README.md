@@ -5,7 +5,7 @@ Send **exception reports** and **custom messages** from a Laravel application to
 - Rich embeds, colour-coded by level, with trace, request or console context
 - Cache-based de-duplication of repeated exceptions
 - Optional role, user, `@here` or `@everyone` mentions with tightly scoped `allowed_mentions`
-- Safe by design: never throws into your application, never sends request bodies, headers, cookies or query strings
+- Safe by design: never throws into your application, never sends headers or cookies, and sends request parameters only if you opt in, with sensitive values redacted
 - Silent no-op when unconfigured, so local and CI environments need no changes
 
 ## Requirements
@@ -57,6 +57,7 @@ php artisan vendor:publish --tag=discord-alerts-config
 DISCORD_ALERTS_BOT_TOKEN=
 DISCORD_ALERTS_CHANNEL_ID=
 DISCORD_ALERTS_MENTION=        # optional, exception reports only
+DISCORD_ALERTS_REQUEST=false   # optional, include request parameters in exception reports
 ```
 
 If the token or the channel ID is empty, nothing is sent.
@@ -70,6 +71,8 @@ If the token or the channel ID is empty, nothing is sent.
 | `channels` | `[]` | Named channels, e.g. `'billing' => env('DISCORD_ALERTS_CHANNEL_BILLING')` |
 | `mention` | `env('DISCORD_ALERTS_MENTION')` | Ping added to exception reports |
 | `ignore` | `[]` | Extra exception classes that are never reported |
+| `request.enabled` | `env('DISCORD_ALERTS_REQUEST', false)` | Include query and body parameters in exception reports |
+| `request.redact` | `[]` | Extra parameter names to redact, e.g. `['email', 'phone']`. Also applied to `name=value` pairs in exception messages |
 | `dedupe.enabled` | `true` | Suppress identical exceptions |
 | `dedupe.ttl` | `300` | Seconds an identical exception (class, file, line, message with numbers and quoted values ignored) is suppressed |
 | `dedupe.store` | `null` | Cache store, `null` for the default |
@@ -96,6 +99,29 @@ use mputkowski\DiscordAlerts\Facades\DiscordAlerts;
 The following are skipped automatically: exceptions your handler does not report (`$dontReport`), those listed in the `ignore` option, authentication, authorization, validation, model-not-found and token-mismatch exceptions, and HTTP exceptions with a 4xx status (other 5xx HTTP exceptions are reported, but 503, which is what maintenance mode throws, is skipped).
 
 Each report contains the exception class, message, location, a trimmed stack trace and context: for HTTP requests the method, URL without query string, user ID and IP; for console commands the command name (arguments and options are omitted); for queue jobs the job class and queue.
+
+#### Request data
+
+To see which parameters caused an exception, set `DISCORD_ALERTS_REQUEST=true`, or decide per call (this overrides the config either way):
+
+```php
+DiscordAlerts::report($e, ['request' => true]);
+```
+
+The report then gets **Query** and **Body** fields (form or JSON input, nested names joined with dots):
+
+```
+order.qty: -1
+order.note: "leave at the door"
+password: [redacted]
+invoice: [file, 48213 bytes]
+```
+
+- Values of sensitive names (passwords, tokens, secrets, API keys, sessions, card numbers, PINs, one-time codes and similar) are replaced with `[redacted]`, including inside nested arrays and JSON strings. Add your own with `request.redact`; a name matches anywhere, ignoring case and separators, so `phone` also covers `customerPhone`.
+- Credentials inside other values (URL logins, `token=…`, bearer tokens, JWTs) are redacted on a best-effort basis.
+- Values are escaped and shown in a code block, so input cannot inject markdown, links or mentions. Long input is truncated, and file names and contents are never sent.
+- **Everything else is posted as is**, including personal data such as names, emails and addresses. List those in `request.redact` if they must not reach Discord.
+- With de-duplication on, only the first occurrence in each `dedupe.ttl` window is reported, so you see that request's parameters.
 
 ### Custom messages
 

@@ -13,6 +13,8 @@ use mputkowski\DiscordAlerts\Support\ChannelResolver;
 use mputkowski\DiscordAlerts\Support\Context;
 use mputkowski\DiscordAlerts\Support\Dedupe;
 use mputkowski\DiscordAlerts\Support\Mention;
+use mputkowski\DiscordAlerts\Support\Redactor;
+use mputkowski\DiscordAlerts\Support\RequestData;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
@@ -45,8 +47,10 @@ class DiscordAlerts
 
     /**
      * Report an exception. Never throws; returns whether a message was delivered.
+     *
+     * Options: request (bool, include request data; defaults to the request.enabled config).
      */
-    public function report(Throwable $exception): bool
+    public function report(Throwable $exception, array $options = []): bool
     {
         if ($this->reporting) {
             return false;
@@ -65,10 +69,11 @@ class DiscordAlerts
 
             $claimed = true;
 
-            $formatter = new ExceptionFormatter($this->app->basePath(), (int) $this->config('trace_frames', 5));
+            $redactor = new Redactor((array) (((array) $this->config('request', []))['redact'] ?? []));
+            $formatter = new ExceptionFormatter($this->app->basePath(), (int) $this->config('trace_frames', 5), $redactor);
             $context = (new Context($this->app, $this->currentJob))->lines();
 
-            $delivered = $this->post($channel, $formatter->format($exception, $this->footer(), $context), $this->config('mention'));
+            $delivered = $this->post($channel, $formatter->format($exception, $this->footer(), $context, $this->requestFields($options, $redactor)), $this->config('mention'));
 
             return $delivered;
         } catch (Throwable $e) {
@@ -133,6 +138,21 @@ class DiscordAlerts
     public function setCurrentJob(?object $job): void
     {
         $this->currentJob = $job;
+    }
+
+    private function requestFields(array $options, Redactor $redactor): array
+    {
+        $config = (array) $this->config('request', []);
+
+        if (!($options['request'] ?? $config['enabled'] ?? false)) {
+            return [];
+        }
+
+        try {
+            return (new RequestData($redactor))->fields($this->app->make('request'));
+        } catch (Throwable $e) {
+            return []; // request data is optional, the report is not
+        }
     }
 
     private function post(string $channel, array $embed, mixed $mention): bool

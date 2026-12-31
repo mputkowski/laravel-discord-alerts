@@ -216,4 +216,73 @@ class DiscordAlertsTest extends TestCase
         $this->assertStringNotContainsString('hunter2', $body);
         $this->assertStringNotContainsString('token=abc', $body);
     }
+
+    public function test_request_data_is_included_when_enabled_in_config(): void
+    {
+        $this->app['config']->set('discord-alerts.request', ['enabled' => true, 'redact' => ['pesel']]);
+        $this->fakeDiscord();
+        $this->bindRequest();
+
+        $this->assertTrue(DiscordAlerts::report(new \RuntimeException('x')));
+
+        $this->assertSame([
+            ['name' => 'Query', 'value' => "```\npage: \"2\"\n```", 'inline' => false],
+            ['name' => 'Body', 'value' => "```\nqty: \"-1\"\npassword: [redacted]\npesel: [redacted]\n```", 'inline' => false],
+        ], $this->payload()['embeds'][0]['fields']);
+    }
+
+    public function test_configured_names_are_redacted_in_the_exception_message(): void
+    {
+        $this->app['config']->set('discord-alerts.request.redact', ['email']);
+        $this->fakeDiscord();
+
+        DiscordAlerts::report(new \RuntimeException('Invalid row email=bob@x.pl id=5'));
+
+        $description = $this->payload()['embeds'][0]['description'];
+        $this->assertStringNotContainsString('bob', $description);
+        $this->assertStringContainsString('id=5', $description);
+    }
+
+    public function test_request_option_overrides_config(): void
+    {
+        $this->fakeDiscord();
+        $this->bindRequest();
+
+        DiscordAlerts::report(new \RuntimeException('off by default'));
+        DiscordAlerts::report(new \RuntimeException('on per call'), ['request' => true]);
+
+        $this->assertArrayNotHasKey('fields', $this->payload(0)['embeds'][0]);
+        $this->assertCount(2, $this->payload(1)['embeds'][0]['fields']);
+    }
+
+    public function test_request_option_can_disable_config(): void
+    {
+        $this->app['config']->set('discord-alerts.request.enabled', true);
+        $this->fakeDiscord();
+        $this->bindRequest();
+
+        DiscordAlerts::report(new \RuntimeException('x'), ['request' => false]);
+
+        $this->assertArrayNotHasKey('fields', $this->payload()['embeds'][0]);
+    }
+
+    public function test_unreadable_request_does_not_prevent_the_report(): void
+    {
+        $this->fakeDiscord();
+        $this->app->bind('request', function () {
+            throw new \LogicException('no request');
+        });
+
+        // Console context never touches the request, so only the request data can fail here.
+        $this->assertTrue(DiscordAlerts::report(new \RuntimeException('x'), ['request' => true]));
+    }
+
+    private function bindRequest(): void
+    {
+        $this->app->instance('request', \Illuminate\Http\Request::create(
+            'https://app.test/orders?page=2',
+            'POST',
+            ['qty' => '-1', 'password' => 'hunter2', 'pesel' => '90010112345']
+        ));
+    }
 }

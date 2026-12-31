@@ -8,7 +8,8 @@ use Throwable;
 
 /**
  * Builds the request / console context lines of an exception report.
- * Never includes request bodies, headers, cookies or query strings.
+ * Never includes request bodies, headers, cookies or query strings; opt-in input is
+ * handled by RequestData.
  */
 class Context
 {

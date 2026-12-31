@@ -2,6 +2,7 @@
 
 namespace mputkowski\DiscordAlerts\Formatting;
 
+use mputkowski\DiscordAlerts\Support\Redactor;
 use Throwable;
 
 class ExceptionFormatter
@@ -11,7 +12,7 @@ class ExceptionFormatter
     private readonly string $basePath;
     private readonly int $frames;
 
-    public function __construct(string $basePath, int $frames = 5)
+    public function __construct(string $basePath, int $frames = 5, private readonly Redactor $redactor = new Redactor())
     {
         $this->basePath = rtrim($basePath, '/\\');
         $this->frames = max(0, $frames);
@@ -19,8 +20,9 @@ class ExceptionFormatter
 
     /**
      * @param string[] $contextLines pre-formatted markdown lines (request / console context)
+     * @param array $fields embed fields (request data)
      */
-    public function format(Throwable $e, string $footer, array $contextLines = []): array
+    public function format(Throwable $e, string $footer, array $contextLines = [], array $fields = []): array
     {
         $class = explode("\0", $e::class)[0];
         $short = class_basename($class);
@@ -31,7 +33,7 @@ class ExceptionFormatter
         }
 
         $message = trim($e->getMessage());
-        $lines[] = '**Message:** ' . ($message === '' ? '(none)' : Truncator::escape(Truncator::limit($this->redact($message), self::MESSAGE_LIMIT)));
+        $lines[] = '**Message:** ' . ($message === '' ? '(none)' : $this->escape(Truncator::limit($this->redact($message), self::MESSAGE_LIMIT)));
         $lines[] = '**Location:** `' . $this->relative($e->getFile()) . ':' . $e->getLine() . '`';
 
         $description = implode("\n", array_merge($lines, $contextLines));
@@ -45,8 +47,9 @@ class ExceptionFormatter
             'title' => '🚨 ' . $short,
             'description' => $description,
             'color' => MessageFormatter::LEVELS['error']['color'],
+            'fields' => $fields,
             'footer' => ['text' => $footer],
-        ]);
+        ], keepFields: true);
     }
 
     /**
@@ -55,13 +58,17 @@ class ExceptionFormatter
     private function redact(string $message): string
     {
         // Illuminate QueryException appends the SQL with bound values.
-        $message = preg_replace('/\s*\((?:Connection: [^,)]*, )?SQL: .*$/s', ' (SQL redacted)', $message);
-        // Credentials in URLs / DSNs.
-        $message = preg_replace('#(://)[^/\s:@]+:[^/\s@]+@#', '$1[redacted]@', $message);
-        // key=value or key: value for sensitive names, and bearer tokens.
-        $message = preg_replace('/\b((?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key)\w*\s*[=:]\s*)[^\s,;&)]+/i', '$1[redacted]', $message);
+        $message = preg_replace('/\s*\((?:Connection: [^,)]*, )?SQL: .*$/s', ' (SQL redacted)', $message) ?? Redactor::PLACEHOLDER;
 
-        return preg_replace('/\b(Bearer\s+)[A-Za-z0-9._~+\/=-]+/i', '$1[redacted]', $message);
+        return $this->redactor->text($message);
+    }
+
+    /**
+     * Messages can quote user input, so unlike send() they must not render [text](url) links.
+     */
+    private function escape(string $message): string
+    {
+        return str_replace(['[', ']'], ['\\[', '\\]'], Truncator::escape($message));
     }
 
     private function trace(Throwable $e): string
