@@ -43,7 +43,7 @@ class ExceptionFormatterTest extends TestCase
     public function test_prefixed_and_quoted_secrets_in_message_are_redacted(): void
     {
         $message = 'Failed: access_token=hunter2 {"client_secret": "my hunter3"} id=5';
-        $description = (new ExceptionFormatter(__DIR__, 0))->format(new \Exception($message), 'f')['description'];
+        $description = $this->describe($message);
 
         $this->assertStringNotContainsString('hunter', $description);
         $this->assertStringContainsString('id=5', $description);
@@ -51,14 +51,14 @@ class ExceptionFormatterTest extends TestCase
 
     public function test_links_in_message_are_not_rendered(): void
     {
-        $description = (new ExceptionFormatter(__DIR__, 0))->format(new \Exception('Bad [Reset](https://evil.test)'), 'f')['description'];
+        $description = $this->describe('Bad [Reset](https://evil.test)');
 
         $this->assertStringContainsString('Bad \[Reset\](https://evil.test)', $description);
     }
 
     public function test_error_codes_in_message_are_kept(): void
     {
-        $description = (new ExceptionFormatter(__DIR__, 0))->format(new \Exception('Gateway error, code: 42'), 'f')['description'];
+        $description = $this->describe('Gateway error, code: 42');
 
         $this->assertStringContainsString('code: 42', $description);
     }
@@ -77,7 +77,7 @@ class ExceptionFormatterTest extends TestCase
 
     public function test_bearer_token_after_a_sensitive_name_is_redacted(): void
     {
-        $description = (new ExceptionFormatter(__DIR__, 0))->format(new \Exception('token: Bearer hunter2'), 'f')['description'];
+        $description = $this->describe('token: Bearer hunter2');
 
         $this->assertStringNotContainsString('hunter2', $description);
     }
@@ -88,6 +88,11 @@ class ExceptionFormatterTest extends TestCase
         $embed = $formatter->format($this->deep(3), 'f');
 
         $this->assertSame(1, preg_match('/… \d+ more frames/u', $embed['description']));
+    }
+
+    private function describe(string $message): string
+    {
+        return (new ExceptionFormatter(__DIR__, 0))->format(new \Exception($message), 'f')['description'];
     }
 
     private function deep(int $n): \Exception

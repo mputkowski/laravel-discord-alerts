@@ -18,7 +18,7 @@ class RequestData
     private const MAX_LINES = 50;
     private const MAX_NAME = 50;
     private const MAX_VALUE = 200;
-    /** Longer names, in bytes, are neither shown nor matched, which bounds the work on hostile input. */
+    /** Longer names, in bytes, are treated as sensitive without matching, which bounds the work on hostile input. */
     private const MAX_RAW_NAME = 1000;
     private const MAX_JSON = 65536;
 
@@ -70,7 +70,8 @@ class RequestData
     {
         // [{"name": "password", "value": "..."}], as sent by serializeArray() and settings forms.
         $label = $data['name'] ?? $data['key'] ?? null;
-        $sensitiveValue = is_string($label) && $this->redactor->sensitive($label);
+        $sensitiveValue = is_string($label)
+            && (strlen($label) > self::MAX_RAW_NAME || $this->redactor->sensitive($label));
 
         foreach ($data as $name => $value) {
             if (count($lines) > self::MAX_LINES || mb_strlen(implode("\n", $lines)) > Truncator::FIELD_VALUE) {

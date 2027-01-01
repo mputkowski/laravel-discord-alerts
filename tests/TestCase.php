@@ -23,8 +23,7 @@ abstract class TestCase extends Orchestra
     protected function getEnvironmentSetUp($app): void
     {
         $app['config']->set('discord-alerts.bot_token', 'secret-token');
-        $app['config']->set('discord-alerts.channel_id', '111');
-        $app['config']->set('discord-alerts.channels', ['billing' => '222']);
+        $app['config']->set('discord-alerts.channels', ['default' => '111', 'billing' => '222']);
         $app['config']->set('app.timezone', 'UTC');
         $app['config']->set('cache.default', 'array');
     }

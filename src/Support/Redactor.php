@@ -63,9 +63,8 @@ class Redactor
      */
     public function __construct(array $names = [])
     {
-        $extra = array_map(fn ($name) => $this->normalize((string) $name), $names);
-
-        $this->fragments = array_merge(self::FRAGMENTS, array_filter($extra, fn ($name) => $name !== ''));
+        // Names that normalize to '' are harmless: Str::contains() skips them.
+        $this->fragments = array_merge(self::FRAGMENTS, array_map(fn ($name) => $this->normalize((string) $name), $names));
     }
 
     /**

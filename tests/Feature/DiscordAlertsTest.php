@@ -62,7 +62,7 @@ class DiscordAlertsTest extends TestCase
 
     public function test_noop_when_channel_empty(): void
     {
-        $this->app['config']->set('discord-alerts.channel_id', '');
+        $this->app['config']->set('discord-alerts.channels.default', '');
         $this->fakeDiscord();
 
         $this->assertFalse(DiscordAlerts::send('x'));
@@ -113,7 +113,7 @@ class DiscordAlertsTest extends TestCase
 
     public function test_report_sends_exception_embed_with_configured_mention(): void
     {
-        $this->app['config']->set('discord-alerts.mention', 'role:999');
+        $this->app['config']->set('discord-alerts.exception_reporting.mention', 'role:999');
         $this->fakeDiscord();
 
         $this->assertTrue(DiscordAlerts::report(new \RuntimeException('Boom')));
@@ -124,9 +124,52 @@ class DiscordAlertsTest extends TestCase
         $this->assertStringContainsString('**Message:** Boom', $payload['embeds'][0]['description']);
     }
 
+    public function test_report_posts_to_the_default_channel(): void
+    {
+        $this->fakeDiscord();
+
+        $this->assertTrue(DiscordAlerts::report(new \RuntimeException('x')));
+
+        $this->assertStringContainsString('/channels/111/messages', (string) $this->history[0]['request']->getUri());
+    }
+
+    public function test_report_posts_to_the_configured_channel(): void
+    {
+        $this->app['config']->set('discord-alerts.exception_reporting.channel', 'billing');
+        $this->fakeDiscord();
+
+        $this->assertTrue(DiscordAlerts::report(new \RuntimeException('x')));
+        $this->assertTrue(DiscordAlerts::send('x'));
+
+        $this->assertStringContainsString('/channels/222/messages', (string) $this->history[0]['request']->getUri());
+        $this->assertStringContainsString('/channels/111/messages', (string) $this->history[1]['request']->getUri());
+    }
+
+    public function test_noop_when_default_channel_is_not_defined(): void
+    {
+        $this->app['config']->set('discord-alerts.channels', ['billing' => '222']);
+        $this->fakeDiscord();
+
+        $this->assertFalse(DiscordAlerts::send('x'));
+        $this->assertFalse(DiscordAlerts::report(new \RuntimeException('x')));
+        $this->assertCount(0, $this->history);
+    }
+
+    public function test_trace_frames_limits_the_reported_trace(): void
+    {
+        $this->app['config']->set('discord-alerts.exception_reporting.trace_frames', 1);
+        $this->fakeDiscord();
+
+        DiscordAlerts::report(new \RuntimeException('x'));
+
+        $description = $this->payload()['embeds'][0]['description'];
+        $this->assertStringContainsString('#0 ', $description);
+        $this->assertStringNotContainsString('#1 ', $description);
+    }
+
     public function test_ignored_exceptions_are_skipped(): void
     {
-        $this->app['config']->set('discord-alerts.ignore', [\DomainException::class]);
+        $this->app['config']->set('discord-alerts.exception_reporting.ignore', [\DomainException::class]);
         $this->fakeDiscord();
 
         $this->assertFalse(DiscordAlerts::report(new NotFoundHttpException()));
@@ -196,7 +239,7 @@ class DiscordAlertsTest extends TestCase
 
     public function test_dedupe_can_be_disabled(): void
     {
-        $this->app['config']->set('discord-alerts.dedupe.enabled', false);
+        $this->app['config']->set('discord-alerts.exception_reporting.dedupe.enabled', false);
         $this->fakeDiscord();
 
         $e = new \RuntimeException('same');
@@ -219,7 +262,7 @@ class DiscordAlertsTest extends TestCase
 
     public function test_request_data_is_included_when_enabled_in_config(): void
     {
-        $this->app['config']->set('discord-alerts.request', ['enabled' => true, 'redact' => ['pesel']]);
+        $this->app['config']->set('discord-alerts.exception_reporting.include_request_data', ['enabled' => true, 'redact' => ['pesel']]);
         $this->fakeDiscord();
         $this->bindRequest();
 
@@ -233,7 +276,7 @@ class DiscordAlertsTest extends TestCase
 
     public function test_configured_names_are_redacted_in_the_exception_message(): void
     {
-        $this->app['config']->set('discord-alerts.request.redact', ['email']);
+        $this->app['config']->set('discord-alerts.exception_reporting.include_request_data.redact', ['email']);
         $this->fakeDiscord();
 
         DiscordAlerts::report(new \RuntimeException('Invalid row email=bob@x.pl id=5'));
@@ -257,7 +300,7 @@ class DiscordAlertsTest extends TestCase
 
     public function test_request_option_can_disable_config(): void
     {
-        $this->app['config']->set('discord-alerts.request.enabled', true);
+        $this->app['config']->set('discord-alerts.exception_reporting.include_request_data.enabled', true);
         $this->fakeDiscord();
         $this->bindRequest();
 

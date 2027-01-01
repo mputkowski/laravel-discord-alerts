@@ -76,9 +76,9 @@ class RequestDataTest extends TestCase
 
     public function test_configured_names_extend_the_built_in_ones(): void
     {
-        $body = (new RequestData(new Redactor(['tax-id', 'hasło', ''])))->fields($this->json([
+        $body = $this->body([
             'customerTaxId' => 'hunter2', 'Hasło' => 'hunter3', 'password' => 'hunter4', 'id' => 5,
-        ]))[0]['value'];
+        ], ['tax-id', 'hasło', '']);
 
         $this->assertStringNotContainsString('hunter', $body);
         $this->assertStringContainsString('id: 5', $body);
@@ -116,11 +116,11 @@ class RequestDataTest extends TestCase
 
     public function test_names_split_across_nesting_are_redacted(): void
     {
-        $body = (new RequestData(new Redactor(['customer_phone'])))->fields($this->json([
+        $body = $this->body([
             'card' => ['number' => '4111', 'brand' => 'visa'],
             'api' => [['key' => 'hunter2']],
             'customer' => ['phone' => '555'],
-        ]))[0]['value'];
+        ], ['customer_phone']);
 
         $this->assertSame(
             "```\ncard.number: [redacted]\ncard.brand: \"visa\"\napi.0.key: [redacted]\ncustomer.phone: [redacted]\n```",
@@ -137,9 +137,17 @@ class RequestDataTest extends TestCase
 
     public function test_configured_names_apply_inside_values(): void
     {
-        $body = (new RequestData(new Redactor(['email'])))->fields($this->json(['next' => 'https://a.test/?email=bob&page=2']))[0]['value'];
+        $body = $this->body(['next' => 'https://a.test/?email=bob&page=2'], ['email']);
 
         $this->assertSame("```\nnext: \"https://a.test/?email=[redacted]&page=2\"\n```", $body);
+    }
+
+    public function test_value_next_to_an_oversized_label_is_redacted(): void
+    {
+        $body = $this->body(['value' => 'hunter2', 'name' => str_repeat('a', 1001)]);
+
+        $this->assertStringContainsString('value: [redacted]', $body);
+        $this->assertStringNotContainsString('hunter2', $body);
     }
 
     public function test_json_sent_as_form_data_is_not_shown_as_a_name(): void
@@ -222,9 +230,9 @@ class RequestDataTest extends TestCase
         $this->assertSame("```\nid: \"5\"\ndoc: [file, 7 bytes]\n```", $body);
     }
 
-    private function body(array $data): string
+    private function body(array $data, array $redact = []): string
     {
-        return (new RequestData())->fields($this->json($data))[0]['value'] ?? '';
+        return (new RequestData(new Redactor($redact)))->fields($this->json($data))[0]['value'] ?? '';
     }
 
     private function json(array $data, string $uri = '/x'): Request
