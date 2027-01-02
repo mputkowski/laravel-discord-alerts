@@ -40,12 +40,59 @@ class ExceptionFormatterTest extends TestCase
         $this->assertStringContainsString('SQL redacted', $description);
     }
 
+    public function test_prefixed_and_quoted_secrets_in_message_are_redacted(): void
+    {
+        $message = 'Failed: access_token=hunter2 {"client_secret": "my hunter3"} id=5';
+        $description = $this->describe($message);
+
+        $this->assertStringNotContainsString('hunter', $description);
+        $this->assertStringContainsString('id=5', $description);
+    }
+
+    public function test_links_in_message_are_not_rendered(): void
+    {
+        $description = $this->describe('Bad [Reset](https://evil.test)');
+
+        $this->assertStringContainsString('Bad \[Reset\](https://evil.test)', $description);
+    }
+
+    public function test_error_codes_in_message_are_kept(): void
+    {
+        $description = $this->describe('Gateway error, code: 42');
+
+        $this->assertStringContainsString('code: 42', $description);
+    }
+
+    public function test_long_trace_does_not_push_out_the_fields(): void
+    {
+        $fields = [
+            ['name' => 'Query', 'value' => str_repeat('q', 1024), 'inline' => false],
+            ['name' => 'Body', 'value' => str_repeat('b', 1024), 'inline' => false],
+        ];
+        $embed = (new ExceptionFormatter(__DIR__, 100))->format($this->deep(100), 'f', [str_repeat('x', 255)], $fields);
+
+        $this->assertSame($fields, $embed['fields']);
+        $this->assertStringContainsString('… truncated', $embed['description']);
+    }
+
+    public function test_bearer_token_after_a_sensitive_name_is_redacted(): void
+    {
+        $description = $this->describe('token: Bearer hunter2');
+
+        $this->assertStringNotContainsString('hunter2', $description);
+    }
+
     public function test_trace_is_cut_with_more_frames_line(): void
     {
         $formatter = new ExceptionFormatter(__DIR__, 1);
         $embed = $formatter->format($this->deep(3), 'f');
 
         $this->assertSame(1, preg_match('/… \d+ more frames/u', $embed['description']));
+    }
+
+    private function describe(string $message): string
+    {
+        return (new ExceptionFormatter(__DIR__, 0))->format(new \Exception($message), 'f')['description'];
     }
 
     private function deep(int $n): \Exception

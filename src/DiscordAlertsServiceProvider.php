@@ -16,7 +16,7 @@ class DiscordAlertsServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        $this->mergeConfigFrom(__DIR__ . '/../config/discord-alerts.php', 'discord-alerts');
+        $this->mergeConfig();
 
         $this->app->singleton(Client::class, function ($app) {
             $config = $app['config']->get('discord-alerts');
@@ -31,9 +31,25 @@ class DiscordAlertsServiceProvider extends ServiceProvider
                 $app,
                 $app->make(Client::class),
                 $config,
-                new Dedupe($app->make(CacheFactory::class), (array) $config['dedupe'])
+                new Dedupe($app->make(CacheFactory::class), (array) ($config['exception_reporting']['dedupe'] ?? []))
             );
         });
+    }
+
+    private function mergeConfig(): void
+    {
+        $path = __DIR__ . '/../config/discord-alerts.php';
+        $this->mergeConfigFrom($path, 'discord-alerts');
+
+        if ($this->app->configurationIsCached()) {
+            return;
+        }
+
+        // mergeConfigFrom() only merges the top level, so a published config with some of
+        // these options would lose the defaults of the others.
+        $key = 'discord-alerts.exception_reporting';
+        $config = $this->app['config'];
+        $config->set($key, array_replace_recursive((require $path)['exception_reporting'], (array) $config->get($key)));
     }
 
     public function boot(): void

@@ -33,9 +33,10 @@ class MentionTest extends TestCase
 
     public function test_channel_resolver(): void
     {
-        $resolver = new ChannelResolver('111', ['billing' => '222']);
+        $resolver = new ChannelResolver(['default' => '111', 'billing' => '222']);
 
         $this->assertSame('111', $resolver->resolve());
+        $this->assertSame('111', $resolver->resolve('default'));
         $this->assertSame('222', $resolver->resolve('billing'));
         $this->assertSame('333', $resolver->resolve('333'));
     }

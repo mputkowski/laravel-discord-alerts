@@ -6,6 +6,7 @@ use DateTime;
 use DateTimeZone;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Support\Arr;
 use mputkowski\DiscordAlerts\Discord\Client;
 use mputkowski\DiscordAlerts\Formatting\ExceptionFormatter;
 use mputkowski\DiscordAlerts\Formatting\MessageFormatter;
@@ -13,6 +14,8 @@ use mputkowski\DiscordAlerts\Support\ChannelResolver;
 use mputkowski\DiscordAlerts\Support\Context;
 use mputkowski\DiscordAlerts\Support\Dedupe;
 use mputkowski\DiscordAlerts\Support\Mention;
+use mputkowski\DiscordAlerts\Support\Redactor;
+use mputkowski\DiscordAlerts\Support\RequestData;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
@@ -37,16 +40,16 @@ class DiscordAlerts
         private readonly array $config,
         private readonly Dedupe $dedupe,
     ) {
-        $this->resolver = new ChannelResolver(
-            (string) $this->config('channel_id'),
-            (array) $this->config('channels', [])
-        );
+        $this->resolver = new ChannelResolver((array) $this->config('channels', []));
     }
 
     /**
      * Report an exception. Never throws; returns whether a message was delivered.
+     *
+     * Options: request (bool, include request data; defaults to the
+     * exception_reporting.include_request_data.enabled config).
      */
-    public function report(Throwable $exception): bool
+    public function report(Throwable $exception, array $options = []): bool
     {
         if ($this->reporting) {
             return false;
@@ -57,7 +60,7 @@ class DiscordAlerts
         $delivered = false;
 
         try {
-            $channel = $this->resolver->resolve();
+            $channel = $this->resolver->resolve($this->config('exception_reporting.channel'));
 
             if (!$this->configured($channel) || $this->ignored($exception) || !$this->dedupe->shouldSend($exception)) {
                 return false;
@@ -65,10 +68,11 @@ class DiscordAlerts
 
             $claimed = true;
 
-            $formatter = new ExceptionFormatter($this->app->basePath(), (int) $this->config('trace_frames', 5));
+            $redactor = new Redactor((array) $this->config('exception_reporting.include_request_data.redact', []));
+            $formatter = new ExceptionFormatter($this->app->basePath(), (int) $this->config('exception_reporting.trace_frames', 5), $redactor);
             $context = (new Context($this->app, $this->currentJob))->lines();
 
-            $delivered = $this->post($channel, $formatter->format($exception, $this->footer(), $context), $this->config('mention'));
+            $delivered = $this->post($channel, $formatter->format($exception, $this->footer(), $context, $this->requestFields($options, $redactor)), $this->config('exception_reporting.mention'));
 
             return $delivered;
         } catch (Throwable $e) {
@@ -97,9 +101,12 @@ class DiscordAlerts
             $channel = $this->resolver->resolve($options['channel'] ?? null);
 
             if (!$this->configured($channel)) {
-                $this->error = (string) $this->config('bot_token') === ''
-                    ? 'DISCORD_ALERTS_BOT_TOKEN is empty.'
-                    : 'No channel ID configured (DISCORD_ALERTS_CHANNEL_ID).';
+                $name = (string) ($options['channel'] ?? '');
+                $this->error = match (true) {
+                    (string) $this->config('bot_token') === '' => 'DISCORD_ALERTS_BOT_TOKEN is empty.',
+                    in_array($name, ['', 'default'], true) => 'No channel ID configured (DISCORD_ALERTS_CHANNEL_ID).',
+                    default => 'Channel "' . $name . '" has no ID configured.',
+                };
 
                 return false;
             }
@@ -135,6 +142,19 @@ class DiscordAlerts
         $this->currentJob = $job;
     }
 
+    private function requestFields(array $options, Redactor $redactor): array
+    {
+        if (!($options['request'] ?? $this->config('exception_reporting.include_request_data.enabled', false))) {
+            return [];
+        }
+
+        try {
+            return (new RequestData($redactor))->fields($this->app->make('request'));
+        } catch (Throwable $e) {
+            return []; // request data is optional, the report is not
+        }
+    }
+
     private function post(string $channel, array $embed, mixed $mention): bool
     {
         $mention = Mention::parse($mention);
@@ -158,7 +178,7 @@ class DiscordAlerts
 
     private function ignored(Throwable $e): bool
     {
-        foreach (array_merge(self::DEFAULT_IGNORE, (array) $this->config('ignore', [])) as $class) {
+        foreach (array_merge(self::DEFAULT_IGNORE, (array) $this->config('exception_reporting.ignore', [])) as $class) {
             if ($e instanceof $class) {
                 return true;
             }
@@ -190,6 +210,6 @@ class DiscordAlerts
 
     private function config(string $key, mixed $default = null): mixed
     {
-        return $this->config[$key] ?? $default;
+        return Arr::get($this->config, $key) ?? $default;
     }
 }
